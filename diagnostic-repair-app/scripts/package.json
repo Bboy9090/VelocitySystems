@@ -12,6 +12,9 @@
   "author": "Velocity Systems",
   "license": "ISC",
   "dependencies": {
-    "adbkit": "^2.11.3"
+    "adbkit": "^2.11.1"
+  },
+  "overrides": {
+    "node-forge": "^1.4.4"
   }
 }

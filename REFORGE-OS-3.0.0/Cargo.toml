@@ -11,6 +11,20 @@ members = [
     "services/metrics",
     "services/capability-awareness",
     "services/py-worker",
+    "apps/forgeworks-core/src-tauri",
+]
+
+exclude = [
+    "reforge-test/src-tauri",
+    "Bobbys-Workshop--3.0.0/src-tauri",
+    "Bobbys-Workshop--3.0.0/libs/bootforgeusb",
+    "Bobbys-Workshop--3.0.0/services/auth",
+    "Bobbys-Workshop--3.0.0/services/metrics",
+    "Bobbys-Workshop--3.0.0/services/authority-routing",
+    "Bobbys-Workshop--3.0.0/services/audit-logging",
+    "Bobbys-Workshop--3.0.0/services/device-analysis",
+    "Bobbys-Workshop--3.0.0/services/legal-classification",
+    "Bobbys-Workshop--3.0.0/services/ownership-verification",
 ]
 
 [workspace.package]

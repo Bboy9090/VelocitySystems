@@ -43,11 +43,6 @@
       },
       "notification": {
         "all": true
-      },
-      "http": {
-        "all": false,
-        "request": true,
-        "scope": ["http://**", "https://**"]
       }
     },
     "bundle": {
