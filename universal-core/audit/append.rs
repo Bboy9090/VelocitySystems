@@ -69,17 +69,24 @@ impl AuditRecord {
 
     /// Compute SHA-256 hash of this record
     fn compute_hash(&self) -> String {
+        // Every field is length-prefixed (8-byte big-endian) so adjacent fields
+        // cannot be re-split (e.g. actor "ab"+action "c" vs "a"+"bc") without
+        // changing the hash.
+        fn field(hasher: &mut Sha256, bytes: &[u8]) {
+            hasher.update((bytes.len() as u64).to_be_bytes());
+            hasher.update(bytes);
+        }
         let mut hasher = Sha256::new();
-        hasher.update(self.index.to_string().as_bytes());
-        hasher.update(self.previous_hash.as_bytes());
-        hasher.update(self.timestamp.to_string().as_bytes());
-        hasher.update(self.actor.as_bytes());
-        hasher.update(self.action.as_bytes());
-        hasher.update(self.resource.as_bytes());
-        hasher.update(self.outcome.as_bytes());
-        hasher.update(serde_json::to_string(&self.event_data).unwrap().as_bytes());
-        hasher.update(self.doctrine.as_bytes());
-        
+        field(&mut hasher, self.index.to_string().as_bytes());
+        field(&mut hasher, self.previous_hash.as_bytes());
+        field(&mut hasher, self.timestamp.to_string().as_bytes());
+        field(&mut hasher, self.actor.as_bytes());
+        field(&mut hasher, self.action.as_bytes());
+        field(&mut hasher, self.resource.as_bytes());
+        field(&mut hasher, self.outcome.as_bytes());
+        field(&mut hasher, serde_json::to_string(&self.event_data).unwrap().as_bytes());
+        field(&mut hasher, self.doctrine.as_bytes());
+
         format!("{:x}", hasher.finalize())
     }
 
@@ -178,5 +185,51 @@ impl AuditLog {
 impl Default for AuditLog {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn log3() -> AuditLog {
+        let mut l = AuditLog::new();
+        for i in 0..3 {
+            l.append("alice".into(), "read".into(), format!("r{i}"), "success".into(), json!({"i": i}), "velocity_systems".into());
+        }
+        l
+    }
+
+    #[test]
+    fn positive_chain_verifies() {
+        let l = log3();
+        assert!(l.verify_chain());
+        assert_eq!(l.all_records()[0].previous_hash, "genesis");
+        assert_eq!(l.all_records()[1].previous_hash, l.all_records()[0].hash);
+    }
+
+    #[test]
+    fn negative_tampered_field_detected() {
+        let mut l = log3();
+        l.records[1].outcome = "denied".into();
+        assert!(!l.verify_chain());
+    }
+
+    #[test]
+    fn negative_broken_link_detected() {
+        let mut l = log3();
+        l.records[2].previous_hash = "forged".into();
+        l.records[2].hash = l.records[2].compute_hash();
+        assert!(!l.verify_chain());
+    }
+
+    #[test]
+    fn negative_field_boundary_shift_changes_hash() {
+        let a = AuditRecord::new(0, "genesis".into(), "ab".into(), "c".into(), "r".into(), "ok".into(), json!({}), "d".into());
+        let mut b = a.clone();
+        b.actor = "a".into();
+        b.action = "bc".into();
+        assert!(!b.verify(), "re-splitting adjacent fields must invalidate the hash");
     }
 }

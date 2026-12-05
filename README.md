@@ -8,6 +8,8 @@ This is not two products. This is one universal engine expressing two opposing p
 
 Same steel. Different creeds.
 
+> **Status (2026-12-05):** source baseline. Only `universal-core` (Rust lib) has been built/tested (`cd universal-core && cargo test`; 4 audit-chain tests). Doctrine, product UI, engine (C++/Vulkan), and REFORGE-OS components described below are unverified here; "legal-grade" evidence and compliance claims are design goals, not certified properties.
+
 ## Mission
 
 To solve the fundamental tension between organizational speed and governance architecturally, not operationally. VelocitySystems enables businesses to:
