@@ -1,0 +1,27 @@
+name: Universal Core CI
+
+on:
+  pull_request:
+    paths:
+      - "universal-core/**"
+      - ".github/workflows/universal-core-ci.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "universal-core/**"
+      - ".github/workflows/universal-core-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-test:
+    name: universal-core cargo test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run universal-core unit tests
+        run: cargo test --manifest-path universal-core/Cargo.toml --verbose

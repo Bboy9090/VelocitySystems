@@ -5,9 +5,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Sha256, Digest};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn default_legacy_hash_version() -> u8 {
+    1
+}
+
 /// Immutable audit record that cannot be altered
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditRecord {
+    /// Audit hash framing version (1 = legacy unprefixed, 2 = 8-byte BE length-prefixed)
+    #[serde(default = "default_legacy_hash_version")]
+    pub hash_version: u8,
     /// Sequential index in the chain
     pub index: u64,
     /// Previous record's hash (forms chain)
@@ -50,6 +57,7 @@ impl AuditRecord {
             .as_nanos();
 
         let mut record = Self {
+            hash_version: 2,
             index,
             previous_hash,
             hash: String::new(), // Will compute
@@ -63,12 +71,27 @@ impl AuditRecord {
             surfaced: false, // Doctrine layer controls this
         };
 
-        record.hash = record.compute_hash();
+        record.hash = record.compute_hash_v2();
         record
     }
 
-    /// Compute SHA-256 hash of this record
-    fn compute_hash(&self) -> String {
+    /// Legacy v1 SHA-256 hash format (unprefixed concatenation for historical records)
+    pub fn compute_hash_v1(&self) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(self.index.to_string().as_bytes());
+        hasher.update(self.previous_hash.as_bytes());
+        hasher.update(self.timestamp.to_string().as_bytes());
+        hasher.update(self.actor.as_bytes());
+        hasher.update(self.action.as_bytes());
+        hasher.update(self.resource.as_bytes());
+        hasher.update(self.outcome.as_bytes());
+        hasher.update(serde_json::to_string(&self.event_data).unwrap().as_bytes());
+        hasher.update(self.doctrine.as_bytes());
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Canonical v2 SHA-256 hash format with 8-byte big-endian length framing
+    pub fn compute_hash_v2(&self) -> String {
         // Every field is length-prefixed (8-byte big-endian) so adjacent fields
         // cannot be re-split (e.g. actor "ab"+action "c" vs "a"+"bc") without
         // changing the hash.
@@ -90,9 +113,13 @@ impl AuditRecord {
         format!("{:x}", hasher.finalize())
     }
 
-    /// Verify this record's integrity
+    /// Verify this record's integrity (backward-compatible v1 + framed v2, fail-closed otherwise)
     pub fn verify(&self) -> bool {
-        self.hash == self.compute_hash()
+        match self.hash_version {
+            1 => self.hash == self.compute_hash_v1(),
+            2 => self.hash == self.compute_hash_v2(),
+            _ => false,
+        }
     }
 }
 
@@ -220,7 +247,7 @@ mod tests {
     fn negative_broken_link_detected() {
         let mut l = log3();
         l.records[2].previous_hash = "forged".into();
-        l.records[2].hash = l.records[2].compute_hash();
+        l.records[2].hash = l.records[2].compute_hash_v2();
         assert!(!l.verify_chain());
     }
 
@@ -231,5 +258,53 @@ mod tests {
         b.actor = "a".into();
         b.action = "bc".into();
         assert!(!b.verify(), "re-splitting adjacent fields must invalidate the hash");
+    }
+
+    #[test]
+    fn legacy_v1_json_without_hash_version_verifies_valid() {
+        let mut raw = json!({
+            "index": 0,
+            "previous_hash": "genesis",
+            "hash": "",
+            "timestamp": 1733500000000u128,
+            "actor": "alice",
+            "action": "read",
+            "resource": "r0",
+            "outcome": "success",
+            "event_data": {"i": 0},
+            "doctrine": "velocity_systems",
+            "surfaced": false
+        });
+        let mut rec: AuditRecord = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(rec.hash_version, 1);
+        let v1_hash = rec.compute_hash_v1();
+        raw["hash"] = json!(v1_hash);
+        rec = serde_json::from_value(raw).unwrap();
+        assert!(rec.verify(), "legacy v1 record without hash_version must still verify");
+    }
+
+    #[test]
+    fn v2_new_record_sets_version_2_and_verifies() {
+        let rec = AuditRecord::new(0, "genesis".into(), "alice".into(), "read".into(), "r0".into(), "success".into(), json!({"i": 0}), "velocity_systems".into());
+        assert_eq!(rec.hash_version, 2);
+        assert!(rec.verify());
+        assert_ne!(rec.compute_hash_v1(), rec.compute_hash_v2());
+    }
+
+    #[test]
+    fn tampered_v1_record_fails_closed() {
+        let mut rec = AuditRecord::new(0, "genesis".into(), "alice".into(), "read".into(), "r0".into(), "success".into(), json!({}), "velocity_systems".into());
+        rec.hash_version = 1;
+        rec.hash = rec.compute_hash_v1();
+        assert!(rec.verify());
+        rec.outcome = "denied".into();
+        assert!(!rec.verify());
+    }
+
+    #[test]
+    fn unknown_hash_version_fails_closed() {
+        let mut rec = AuditRecord::new(0, "genesis".into(), "alice".into(), "read".into(), "r0".into(), "success".into(), json!({}), "velocity_systems".into());
+        rec.hash_version = 99;
+        assert!(!rec.verify());
     }
 }
