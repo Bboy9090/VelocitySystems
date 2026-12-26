@@ -8,8 +8,11 @@ use std::fs;
 pub struct BundleManager;
 
 impl BundleManager {
-    /// Save evidence bundle to file
+    /// Save a bundle with a valid local audit chain to file
     pub fn save(bundle: &EvidenceBundle, path: &Path) -> Result<(), String> {
+        if !EvidenceExporter::verify(bundle) {
+            return Err("Bundle audit-chain integrity verification failed".to_string());
+        }
         let json = EvidenceExporter::to_json(bundle)
             .map_err(|e| format!("Failed to serialize bundle: {}", e))?;
         

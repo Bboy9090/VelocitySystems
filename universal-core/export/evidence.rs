@@ -1,8 +1,9 @@
 // Universal Core: Evidence Export
-// Creates legal-grade evidence bundles regardless of doctrine
+// Creates audit evidence bundles regardless of doctrine
 
 use serde::{Deserialize, Serialize};
 use crate::audit::{AuditRecord, AuditLog};
+use crate::audit::append::verify_records;
 use crate::authority::Capability;
 use crate::approval::ApprovalRequest;
 use crate::policy::PolicyRule;
@@ -17,6 +18,8 @@ pub struct EvidenceBundle {
     pub capabilities: Vec<Capability>,
     pub approvals: Vec<ApprovalRequest>,
     pub policies: Vec<PolicyRule>,
+    /// Local audit-chain verification at export time; not a signature, proof
+    /// of completeness, or verification of capability, approval, policy or metadata values.
     pub integrity_verified: bool,
     pub metadata: std::collections::HashMap<String, String>,
 }
@@ -86,9 +89,12 @@ impl EvidenceExporter {
         serde_json::to_string_pretty(bundle)
     }
 
-    /// Verify bundle integrity
+    /// Verify audit-record hashed fields, sequential positions, links and root.
+    /// The bundle root and flag are not independently anchored. Other fields
+    /// (including the surfaced flag), excluded history, suffix truncation with
+    /// a recomputed root, and authenticity of the producer are not certified.
     pub fn verify(bundle: &EvidenceBundle) -> bool {
-        if !bundle.integrity_verified {
+        if !bundle.integrity_verified || !verify_records(&bundle.audit_records) {
             return false;
         }
 
