@@ -123,6 +123,24 @@ impl AuditRecord {
     }
 }
 
+/// Verify the hashed record fields, sequential index and link at this position.
+/// Hash framing is kept compatible with historical versions; this is not a
+/// signature or an independently anchored proof of completeness.
+pub(crate) fn record_matches_position(records: &[AuditRecord], index: usize) -> bool {
+    let record = &records[index];
+    record.verify()
+        && record.index == index as u64
+        && if index == 0 {
+            record.previous_hash == "genesis"
+        } else {
+            record.previous_hash == records[index - 1].hash
+        }
+}
+
+pub(crate) fn verify_records(records: &[AuditRecord]) -> bool {
+    (0..records.len()).all(|i| record_matches_position(records, i))
+}
+
 /// Append-only audit log that maintains chain integrity
 pub struct AuditLog {
     records: Vec<AuditRecord>,
@@ -172,22 +190,7 @@ impl AuditLog {
 
     /// Verify entire chain integrity
     pub fn verify_chain(&self) -> bool {
-        for (i, record) in self.records.iter().enumerate() {
-            if !record.verify() {
-                return false;
-            }
-            if i > 0 {
-                let prev = &self.records[i - 1];
-                if record.previous_hash != prev.hash {
-                    return false;
-                }
-            } else {
-                if record.previous_hash != "genesis" {
-                    return false;
-                }
-            }
-        }
-        true
+        verify_records(&self.records)
     }
 
     /// Get all records (immutable view)

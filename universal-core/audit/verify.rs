@@ -1,7 +1,7 @@
 // Universal Core: Hash-Chain Verification
 // Verifies integrity of audit chains regardless of doctrine
 
-use super::append::{AuditRecord, AuditLog};
+use super::append::{record_matches_position, AuditRecord, AuditLog};
 use serde::Serialize;
 use sha2::{Sha256, Digest};
 
@@ -26,29 +26,11 @@ pub fn verify_chain(log: &AuditLog) -> VerificationResult {
     let mut first_violation = None;
     let mut valid_count = 0;
 
-    for (i, record) in records.iter().enumerate() {
-        if !record.verify() {
-            if first_violation.is_none() {
-                first_violation = Some(i);
-            }
-        } else {
+    for i in 0..records.len() {
+        if record_matches_position(records, i) {
             valid_count += 1;
-        }
-
-        // Verify chain linkage
-        if i > 0 {
-            let prev = &records[i - 1];
-            if record.previous_hash != prev.hash {
-                if first_violation.is_none() {
-                    first_violation = Some(i);
-                }
-            }
-        } else {
-            if record.previous_hash != "genesis" {
-                if first_violation.is_none() {
-                    first_violation = Some(0);
-                }
-            }
+        } else if first_violation.is_none() {
+            first_violation = Some(i);
         }
     }
 
@@ -97,7 +79,7 @@ fn compute_merkle_root(records: &[AuditRecord]) -> Option<String> {
 /// Verify specific record range
 pub fn verify_range(log: &AuditLog, start: usize, end: usize) -> VerificationResult {
     let records = log.all_records();
-    if end > records.len() {
+    if start > end || end > records.len() {
         return VerificationResult {
             valid: false,
             chain_length: 0,
@@ -111,13 +93,14 @@ pub fn verify_range(log: &AuditLog, start: usize, end: usize) -> VerificationRes
     let mut first_violation = None;
     let mut valid_count = 0;
 
-    for (i, record) in range_records.iter().enumerate() {
-        if !record.verify() {
-            if first_violation.is_none() {
-                first_violation = Some(start + i);
-            }
-        } else {
+    // Check included records at their positions in the full log; the first
+    // included link is checked against the predecessor (if present). This does
+    // not verify all excluded record contents.
+    for i in start..end {
+        if record_matches_position(records, i) {
             valid_count += 1;
+        } else if first_violation.is_none() {
+            first_violation = Some(i);
         }
     }
 
@@ -134,8 +117,12 @@ pub fn verify_range(log: &AuditLog, start: usize, end: usize) -> VerificationRes
     }
 }
 
-/// Verify records match expected Merkle root
+/// Verify hashed record contents match an expected Merkle root.
+/// This does not validate chain position or prove a root was independently trusted.
 pub fn verify_merkle(records: &[AuditRecord], expected_root: &str) -> bool {
+    if !records.iter().all(AuditRecord::verify) {
+        return false;
+    }
     if let Some(root) = compute_merkle_root(records) {
         root == expected_root
     } else {
